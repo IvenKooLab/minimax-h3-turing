@@ -7,6 +7,7 @@ batch dies hours later.
 from __future__ import annotations
 
 import json
+import stat
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,7 +42,11 @@ def check_queue_clean(base: str = "http://127.0.0.1:8188", timeout: float = 10.0
     """A persisted queue revives jobs on restart (FAQ #3); clear it before prod."""
     try:
         q = json.loads(urllib.request.urlopen(base + "/queue", timeout=timeout).read())
-        running, pending = len(q.get("queue_running", [])), len(q.get("queue_pending", []))
+        if (not isinstance(q, dict) or not isinstance(q.get("queue_running"), list)
+                or not isinstance(q.get("queue_pending"), list)):
+            return Check("queue_clean", False,
+                         "invalid /queue response - expected queue_running and queue_pending arrays")
+        running, pending = len(q["queue_running"]), len(q["queue_pending"])
         ok = running == 0 and pending == 0
         return Check("queue_clean", ok, f"running={running} pending={pending}"
                      + ("" if ok else " - clear /queue before production"))
@@ -60,15 +65,26 @@ def check_t8_node(base: str = "http://127.0.0.1:8188", timeout: float = 10.0) ->
         return Check("t8_node", False, str(e))
 
 
+def _is_weight_file(path: Path) -> bool:
+    try:
+        info = path.stat()
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_size > 0
+
+
 def check_weights(models_dir: str | Path) -> list[Check]:
-    """Prefix-match the core weight set under a ComfyUI models directory."""
+    """Find nonempty core weight files, including nested ComfyUI model folders."""
     root = Path(models_dir)
     checks: list[Check] = []
     for sub, prefixes in CORE_WEIGHTS.items():
         folder = root / sub
-        present = {p.name.lower() for p in folder.glob("*.safetensors")} if folder.is_dir() else set()
+        present = {
+            p.name.lower() for p in folder.rglob("*")
+            if p.suffix.lower() == ".safetensors" and _is_weight_file(p)
+        }
         for prefix in prefixes:
-            hit = any(name.startswith(prefix.lower()) or prefix.lower() in name for name in present)
+            hit = any(prefix.lower() in name for name in present)
             checks.append(Check(f"weights:{sub}/{prefix}", hit,
                                 "found" if hit else f"not found under {folder}"))
     return checks
