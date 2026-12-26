@@ -11,6 +11,16 @@
 | [i2v PDD8+T8 极速草稿](#6-图生视频--pdd8t8-极速草稿-192s--master-环境) | 锁脸·最快且最高画质 | **192 s（-51%）** |
 | [t2v PDD8+T8 极速草稿](#5-文生视频--pdd8t8-极速草稿-210s--master-环境) | 最快且画质最高的草稿 | **210 s（-34% vs Turbo）** |
 
+### 实验工作流 · pi-H3 1.5 两步（ComfyUI ≥ 0.45.0 + `ComfyUI-piFlow`）
+
+独立于上方六档保留。全线禁用 T8、PDD、Turbo 与稀疏注意力（切勿与现有蒸馏 LoRA 叠加），使用 pi-H3 1.5 官方调度参数（`steps=2`、`max_raw_t=1.0`、`final_step_size_scale=0.5`）。完整实测与兼容矩阵见 [docs/11-pih3-dwd-2080ti.md](../docs/11-pih3-dwd-2080ti.md)。
+
+| 工作流 | 路线组合 | 实测耗时（640×352） | 同 seed 可复现 |
+|---|---|---|---|
+| [h3_pih3_1_5_2step_vae_api.json](h3_pih3_1_5_2step_vae_api.json) | INT8 ConvRot FL2VA + 4B ClipProj + 普通 VAE | **83 s** | ✅ 是 |
+| [h3_pih3_1_5_2step_dwd_api.json](h3_pih3_1_5_2step_dwd_api.json) | INT8 ConvRot FL2VA + 4B ClipProj + DWD | **67.5 s**（864×480：**207 s**） | ✅ 是 |
+| [h3_pih3_1_5_2step_dwd_32b_api.json](h3_pih3_1_5_2step_dwd_32b_api.json) | INT8 ConvRot FL2VA + 32B INT8 TE + DWD | **117 s**（含 32B 首次加载） | ✅ 是 |
+
 ---
 
 ## 1. 文生视频 · 成片档

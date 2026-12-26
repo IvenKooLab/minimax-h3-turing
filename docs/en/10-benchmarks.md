@@ -35,6 +35,8 @@
 | Sep 4 | master | Turbo 4-step | 4 | ✗ | 395 s | baseline (master, 5% faster than 0.33.1) | 09 |
 | Sep 4 | master | **PDD Ref2VA** | 8 | ✗ | 933 s | reproducible + distilled quality | 09 |
 | Sep 4 | master | **PDD Ref2VA** | 8 | **threshold 1.0** | **192 s** | **−51% (fastest in the project)** (6/8 hits) | 09 |
+| Dec 21 | 0.45.0 | Turbo 4-step (`i2v-draft` control) | 4 | threshold 1.0 (2/4 hits) | **115.5 s** (3-run warm mean) | faster on 0.45.0; not reproducible | [11](11-pih3-dwd-2080ti.md) |
+| Dec 21 | 0.45.0 | **pi-H3 1.5 DWD (INT8 + 4B)** | 2 | ✗ (dense attention) | **67.5 s** (3-run warm mean; 480p **207.1 s**) | **−41.5% vs 0.45.0 `i2v-draft`, same-seed reproducible** | [11](11-pih3-dwd-2080ti.md) |
 
 ## T8 Hit-Rate × Scene Matrix (0.33.1, 4-step route)
 

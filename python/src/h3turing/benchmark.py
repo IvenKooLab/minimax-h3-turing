@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from .client import ComfyUI
+from .client import ComfyUI, extract_outputs
 
 
 @dataclass
@@ -24,27 +24,57 @@ class Result:
     outputs: list[str] = field(default_factory=list)
     cache_hits: str | None = None   # e.g. "6/8" - requires T8 verbose=True and log_path
     error: str | None = None
+    prompt_id: str | None = None
 
 
-def _parse_hits(log_path: str | None, since: float) -> str | None:
-    """Scan ComfyUI's server log (appended since ``since`` epoch) for the
+def _parse_hits(log_path: str | None, start_offset: int = 0) -> str | None:
+    """Scan ComfyUI's server log (bytes appended after ``start_offset``) for the
     latest 'cached X/N model forwards' line. Requires T8 verbose=True."""
     if not log_path:
         return None
     import os
     import re
     try:
-        if os.path.getsize(log_path) < since:
-            return None
+        size = os.path.getsize(log_path)
+        offset = max(0, int(start_offset))
+        if size < offset:
+            offset = 0
         hits = None
         with open(log_path, "rb") as f:
-            f.seek(max(0, int(since) - 4096))
+            f.seek(offset)
             chunk = f.read().decode("utf-8", errors="replace")
         for m in re.finditer(r"cached (\d+)/(\d+) model forwards", chunk):
             hits = f"{m.group(1)}/{m.group(2)}"
         return hits
     except OSError:
         return None
+
+
+def _log_size(log_path: str | None) -> int:
+    if not log_path:
+        return 0
+    import os
+    try:
+        return os.path.getsize(log_path)
+    except OSError:
+        return 0
+
+
+def run_once(comfy: ComfyUI, graph: dict[str, Any], label: str = "run",
+             log_path: str | None = None, max_s: float = 1800.0,
+             client_id: str | None = None) -> Result:
+    """Submit one graph, wait for completion, and collect timing/outputs/T8 hits."""
+    offset = _log_size(log_path)
+    mark = time.time()
+    pid = comfy.submit(graph, client_id=client_id or f"h3turing-{label}")
+    h = comfy.wait(pid, max_s=max_s)
+    wall = time.time() - mark
+    outputs = [
+        f"{item['subfolder']}/{item['filename']}" if item.get("subfolder") else item["filename"]
+        for item in extract_outputs(h)
+    ]
+    hits = _parse_hits(log_path, offset) if log_path else None
+    return Result(label=label, wall_s=wall, outputs=outputs, cache_hits=hits, prompt_id=pid)
 
 
 def ab_pair(comfy: ComfyUI, graphs: dict[str, dict[str, Any]],
@@ -57,19 +87,10 @@ def ab_pair(comfy: ComfyUI, graphs: dict[str, dict[str, Any]],
     """
     out: dict[str, Result] = {}
     for label, graph in graphs.items():
-        mark = time.time()
-        pid = comfy.submit(graph, client_id="h3turing-ab-" + label)
-        h = comfy.wait(pid, max_s=max_s)
-        wall = time.time() - mark
-        outputs = []
-        for node_out in h.get("outputs", {}).values():
-            for key in ("gifs", "videos", "images"):
-                for item in node_out.get(key, []):
-                    if item.get("filename"):
-                        outputs.append(item["filename"])
-        hits = _parse_hits(log_path, mark) if log_path else None
-        out[label] = Result(label=label, wall_s=wall, outputs=outputs, cache_hits=hits)
-        print(f"[{label}] {wall:.0f}s hits={hits or '-'} outputs={outputs}", flush=True)
+        res = run_once(comfy, graph, label=label, log_path=log_path,
+                       max_s=max_s, client_id="h3turing-ab-" + label)
+        out[label] = res
+        print(f"[{label}] {res.wall_s:.0f}s hits={res.cache_hits or '-'} outputs={res.outputs}", flush=True)
     return out
 
 

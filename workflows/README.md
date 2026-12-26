@@ -11,6 +11,16 @@ All verified on a 2080Ti 22G + ComfyUI + W4A8 mixed weights (same-night, same-se
 | [i2v PDD8+T8 ultra draft](#6-i2v--pdd8t8-ultra-draft-192-s--master-only) | face lock · fastest and highest quality | **192 s (−51%)** |
 | [PDD8+T8 ultra draft](#5-t2v--pdd8t8-ultra-draft-210-s--master-only) | fastest AND highest-quality drafts | **210 s (−34% vs Turbo)** |
 
+### Experimental pi-H3 1.5 Workflows (ComfyUI ≥ 0.45.0 + `ComfyUI-piFlow`)
+
+Kept separate from the six core tiers above. Dense PyTorch attention (no sparse attention, no T8, no PDD/Turbo LoRA stacking — do not combine with distillation LoRAs). Official pi-H3 1.5 schedule (`steps=2`, `max_raw_t=1.0`, `final_step_size_scale=0.5`). Full field report: [docs/en/11-pih3-dwd-2080ti.md](../docs/en/11-pih3-dwd-2080ti.md).
+
+| Workflow | Stack | Warm Measured (640×352) | Reproducible |
+|---|---|---|---|
+| [h3_pih3_1_5_2step_vae_api.json](h3_pih3_1_5_2step_vae_api.json) | INT8 ConvRot FL2VA + 4B ClipProj + standard VAE | **83 s** | ✅ yes |
+| [h3_pih3_1_5_2step_dwd_api.json](h3_pih3_1_5_2step_dwd_api.json) | INT8 ConvRot FL2VA + 4B ClipProj + DWD head | **67.5 s** (864×480: **207 s**) | ✅ yes |
+| [h3_pih3_1_5_2step_dwd_32b_api.json](h3_pih3_1_5_2step_dwd_32b_api.json) | INT8 ConvRot FL2VA + 32B INT8 TE + DWD head | **117 s** (incl. 32B TE load) | ✅ yes |
+
 ---
 
 ## 1. t2v · Final-Shot Tier

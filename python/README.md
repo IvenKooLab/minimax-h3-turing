@@ -29,9 +29,20 @@ history = comfy.render(graph)                 # submit + poll with stall detecti
 |---|---|
 | `h3turing.tiers` | The six measured tiers (t2v/i2v × final/draft + PDD ultra tiers) with requirements, reproducibility discipline and reference timings |
 | `h3turing.client` | ComfyUI HTTP client: retry-with-backoff (the API lags at 100% GPU), parsed v3-node 400 errors, `bump_seed()` against silent prompt_id dedup, stall-aware polling |
-| `h3turing.workflows` | The bundled six-workflow kit (API graphs with `__H3_PROMPT__` placeholders), safe deep copies |
+| `h3turing.workflows` | The bundled six-workflow kit (API graphs with `__H3_PROMPT__` placeholders), safe deep copies, plus `set_image` / `set_output_prefix` / `set_video_size` / `inspect_graph` |
 | `h3turing.benchmark` | Same-seed A/B harness with cache-hit parsing - the methodology behind every number in the handbook |
 | `h3turing.doctor` | Pre-production checks: ComfyUI alive, queue clean (persisted-queue revival, FAQ #3), T8 node registered, core weights present |
+| `h3turing.pipeline` | Resumable multi-shot JSONL chain runner (`h3turing chain`): `/upload/image` with protected default-frame guard, 0-indexed relay-frame extraction (default frame 119), 120-frame synced audio trim + concat, and `ffprobe` verification |
+
+## CLI examples
+
+```bash
+h3turing tiers
+h3turing doctor --models-dir /path/to/ComfyUI/models
+h3turing run --tier i2v-ultra --image first_frame.png --seed 170 --prefix video/shot0 --dry-run
+h3turing chain --jsonl shots.jsonl --workflow workflows/h3_pih3_1_5_2step_dwd_api.json \
+  --comfy-output /path/to/ComfyUI/output --work-dir ./chain_out
+```
 
 ## The one rule that matters
 

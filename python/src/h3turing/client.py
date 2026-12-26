@@ -14,10 +14,67 @@ the hard way:
 from __future__ import annotations
 
 import json
+import mimetypes
 import time
 import urllib.error
 import urllib.request
+import uuid
+from pathlib import Path
 from typing import Any
+
+PROTECTED_DEFAULT_IMAGE = "h3_default_firstframe.png"
+
+
+def uploaded_image_ref(resp: dict[str, Any]) -> str:
+    """Format ComfyUI /upload/image response into LoadImage's ``image`` input."""
+    name = (resp.get("name") or "").strip()
+    if not name:
+        raise RuntimeError(f"ComfyUI /upload/image returned no filename: {resp!r}")
+    subfolder = (resp.get("subfolder") or "").strip().strip("/\\")
+    if subfolder:
+        subfolder = subfolder.replace("\\", "/")
+        return f"{subfolder}/{name}"
+    return name
+
+
+def extract_outputs(history: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return output media items (filename, subfolder, type, node_id, kind) from a history entry."""
+    items: list[dict[str, Any]] = []
+    for node_id, node_out in (history.get("outputs") or {}).items():
+        if not isinstance(node_out, dict):
+            continue
+        for kind in ("videos", "gifs", "images"):
+            for entry in node_out.get(kind, []) or []:
+                if isinstance(entry, dict) and entry.get("filename"):
+                    items.append({
+                        "node_id": str(node_id),
+                        "kind": kind,
+                        "filename": entry["filename"],
+                        "subfolder": entry.get("subfolder", ""),
+                        "type": entry.get("type", "output"),
+                    })
+    return items
+
+
+def _encode_multipart(fields: dict[str, str], file_field: str,
+                      filename: str, content: bytes, content_type: str) -> tuple[bytes, str]:
+    boundary = f"----h3turing{uuid.uuid4().hex}"
+    parts: list[bytes] = []
+    for key, val in fields.items():
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{key}"\r\n\r\n'
+            f"{val}\r\n".encode("utf-8")
+        )
+    parts.append(
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
+        f"Content-Type: {content_type}\r\n\r\n".encode("utf-8")
+        + content
+        + b"\r\n"
+    )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
 
 def bump_seed(graph: dict[str, Any], delta: int = 1) -> dict[str, Any]:
@@ -106,6 +163,56 @@ class ComfyUI:
 
     def interrupt(self) -> None:
         self._call("/interrupt", {})
+
+    def upload_image(self, image_path: str | Path, *, subfolder: str = "h3turing",
+                     overwrite: bool = False, image_type: str = "input",
+                     filename: str | None = None) -> dict[str, Any]:
+        """Upload a local image to ComfyUI ``/upload/image``.
+
+        Refuses to target ``h3_default_firstframe.png`` so the bundled fallback
+        image is never overwritten. Returns the parsed JSON dict containing
+        ``name``, ``subfolder`` and ``type``.
+        """
+        path = Path(image_path)
+        if not path.is_file():
+            raise FileNotFoundError(f"image not found: {path}")
+        target_name = Path(filename or path.name).name
+        if target_name.lower() == PROTECTED_DEFAULT_IMAGE:
+            raise ValueError(
+                f"refusing to upload or overwrite protected default image: {PROTECTED_DEFAULT_IMAGE}"
+            )
+        content = path.read_bytes()
+        ctype = mimetypes.guess_type(target_name)[0] or "application/octet-stream"
+        fields = {
+            "type": image_type,
+            "overwrite": "true" if overwrite else "false",
+        }
+        clean_sub = (subfolder or "").strip().strip("/\\").replace("\\", "/")
+        if clean_sub:
+            fields["subfolder"] = clean_sub
+        body, header_ct = _encode_multipart(fields, "image", target_name, content, ctype)
+
+        last: Exception | None = None
+        for attempt in range(self.retries):
+            try:
+                req = urllib.request.Request(
+                    self.base + "/upload/image",
+                    data=body,
+                    method="POST",
+                    headers={"Content-Type": header_ct},
+                )
+                resp = json.loads(urllib.request.urlopen(req, timeout=self.timeout).read())
+                if not isinstance(resp, dict) or not resp.get("name"):
+                    raise RuntimeError(f"unexpected /upload/image response: {resp!r}")
+                return resp
+            except urllib.error.HTTPError as e:
+                if e.code == 400:
+                    raise RuntimeError(f"ComfyUI /upload/image rejected upload (HTTP 400): {e.read()[:400]!r}")
+                last = e
+            except Exception as e:
+                last = e
+            time.sleep(self.backoff * (attempt + 1))
+        raise RuntimeError(f"ComfyUI {self.base}/upload/image failed after {self.retries} attempts: {last}")
 
     def submit(self, graph: dict[str, Any], client_id: str = "h3turing") -> str:
         """Submit an API graph; returns prompt_id. Raises ValidationError on 400."""

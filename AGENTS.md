@@ -45,6 +45,7 @@ watchdog. Chinese prompts supported (built-in zh→en enhancement).
 | 08 | T8 BlockCache measurements |
 | 09 | PDD LoRA backport field report |
 | 10 | The full benchmark dataset |
+| 11 | pi-H3 1.5 2-step + DWD field report on 2080Ti 22GB (352p/480p, 4B vs 32B, 3-shot chain, 2K-IC memory audit) |
 
 ## Repo conventions for agents
 
