@@ -97,14 +97,21 @@ def load_jsonl(path: str | Path) -> list[ShotSpec]:
     return specs
 
 
-def compute_input_hash(spec: ShotSpec, workflow_source: str, image_path: Path) -> str:
-    """Deterministic SHA-256 of shot inputs and the exact first-frame image bytes."""
+def compute_input_hash(spec: ShotSpec, workflow_source: str, image_path: Path, *,
+                       graph: dict[str, Any] | None = None) -> str:
+    """Hash shot inputs, the parsed workflow and the exact first-frame bytes.
+
+    Older ledgers recorded only the workflow name, so they require one rerun.
+    JSON indentation and key order do not affect the result.
+    """
     h = hashlib.sha256()
     meta = {
         "id": spec.id,
         "prompt": spec.prompt,
         "seed": spec.seed,
         "workflow": workflow_source,
+        "graph": graph if graph is not None else load_workflow(workflow_source),
+        "prefix": spec.prefix or f"video/chain_{spec.id}_s{spec.seed}",
         "width": spec.width,
         "height": spec.height,
         "length": spec.length,
@@ -407,7 +414,17 @@ def run_chain(
                 _save_state(state_path, state)
                 raise ChainError(spec.id, str(e)) from e
 
-        input_hash = compute_input_hash(spec, wf_source, img_path)
+        # Submit the same graph we checked, even if the file changes during upload.
+        try:
+            graph = load_workflow(wf_source)
+            input_hash = compute_input_hash(spec, wf_source, img_path, graph=graph)
+        except (OSError, ValueError) as e:
+            shots_state[spec.id] = {
+                "id": spec.id, "index": idx, "status": "failed", "prompt_id": None,
+                "error": str(e), "updated_at": time.time(),
+            }
+            _save_state(state_path, state)
+            raise ChainError(spec.id, str(e)) from e
 
         # Resume check: skip if already completed with matching input hash & intact output file
         existing_out = Path(entry["output_path"]) if entry.get("output_path") else None
@@ -446,7 +463,6 @@ def run_chain(
             image_ref = uploaded_image_ref(upload_resp)
             entry["image_ref"] = image_ref
 
-            graph = load_workflow(wf_source)
             set_prompt(graph, spec.prompt)
             set_seed(graph, spec.seed)
             set_image(graph, image_ref)

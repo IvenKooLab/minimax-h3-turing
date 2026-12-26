@@ -222,6 +222,38 @@ class TestUploadAndDryRun(unittest.TestCase):
 
 
 class TestChainPipeline(unittest.TestCase):
+    def test_resume_uses_workflow_content_at_the_same_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            image = _make_tiny_png(tmp / "start.png")
+            wf = tmp / "workflow.json"
+            manifest = tmp / "shots.jsonl"
+            manifest.write_text(json.dumps({"id": "s0", "prompt": "test", "image": str(image),
+                                            "workflow": str(wf)}), encoding="utf-8")
+            state = _MockComfyState(tmp / "out")
+            srv, base = _start_mock_server(state)
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            comfy = ComfyUI(base=base, retries=1)
+            comfy.wait = lambda pid, max_s=1800.0: _fast_wait(comfy, pid)
+
+            def render(graph, **formatting):
+                wf.write_text(json.dumps(graph, **formatting), encoding="utf-8")
+                return run_chain(manifest, comfy, comfy_output_dir=state.output_dir,
+                                 work_dir=tmp / "work", merge=False)["shots"]["s0"]["prompt_id"]
+
+            graph = load("h3_w4a8_i2v_compat_api")
+            original = render(graph)
+            self.assertEqual(render(graph, indent=2, sort_keys=True), original)
+            self.assertNotEqual(render(load("h3_w4a8_i2v_t8draft_api")), original)
+            self.assertEqual(len(state.submitted), 2)
+            wf.write_text("broken", encoding="utf-8")
+            with self.assertRaises(ChainError):
+                run_chain(manifest, comfy, comfy_output_dir=state.output_dir,
+                          work_dir=tmp / "work", merge=False)
+            ledger = json.loads((tmp / "work" / "chain_state.json").read_text(encoding="utf-8"))
+            self.assertEqual(ledger["shots"]["s0"]["status"], "failed")
+
     def test_failure_stops_at_current_shot_and_resumes(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
